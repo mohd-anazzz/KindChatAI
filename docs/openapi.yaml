@@ -1,0 +1,598 @@
+
+openapi: 3.1.0
+
+info:
+  title: KindChat AI API
+  version: 1.0.0
+  description: |
+    REST API for KindChat AI.
+
+    Current capabilities:
+      - Backend health monitoring
+      - Rule-based message moderation
+      - Gemini-backed contextual message rephrasing
+      - SQLite-based moderation analytics
+
+    Current limitations:
+      - Moderation uses a lexical baseline, not a trained ML model.
+      - AI rephrasing requires a configured Gemini API key.
+      - API authentication is not implemented.
+      - Analytics are not user-scoped.
+      - Rate limits currently use in-memory storage.
+
+servers:
+  - url: http://127.0.0.1:5000/api/v1
+    description: Local development server
+
+tags:
+  - name: Health
+    description: Backend health monitoring
+
+  - name: Moderation
+    description: Rule-based message screening
+
+  - name: AI
+    description: AI-powered message rephrasing
+
+  - name: Analytics
+    description: Moderation analytics
+
+paths:
+
+  /health:
+    get:
+      tags:
+        - Health
+      summary: Check backend health
+      operationId: getHealth
+
+      responses:
+        "200":
+          description: Backend is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    const: true
+                  status:
+                    type: string
+                    const: healthy
+                  service:
+                    type: string
+                    example: kindchat-backend
+                  api_version:
+                    type: string
+                    example: v1
+                required:
+                  - success
+                  - status
+                  - service
+                  - api_version
+
+  /moderation/analyze:
+    post:
+      tags:
+        - Moderation
+      summary: Analyze a message for potentially harmful language
+      operationId: analyzeMessage
+
+      description: |
+        Screens a message using a conservative lexical baseline.
+
+        Current detection categories:
+
+          - potential_threat
+          - insult_or_abuse
+          - none_detected
+
+        Severity levels:
+
+          - low
+          - medium
+          - high
+
+        A matched term is a review signal, not proof of harmful intent.
+        This is not a context-aware ML toxicity classifier.
+
+        Rate limit: 30 requests per minute per client IP.
+
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                message:
+                  type: string
+                  minLength: 1
+                  maxLength: 4000
+                  description: Message to analyze. The configured server limit applies.
+                  example: You are being very stupid.
+
+                conversation_type:
+                  type: string
+                  enum:
+                    - private
+                    - group
+                    - community
+                  default: private
+                  example: private
+
+              required:
+                - message
+
+              additionalProperties: true
+
+            examples:
+              privateMessage:
+                summary: Analyze a private message
+                value:
+                  message: You are being very stupid.
+                  conversation_type: private
+
+              groupMessage:
+                summary: Analyze a group message
+                value:
+                  message: You are useless.
+                  conversation_type: group
+
+      responses:
+        "200":
+          description: Message analysis completed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    const: true
+
+                  analysis:
+                    $ref: "#/components/schemas/ModerationAnalysis"
+
+                required:
+                  - success
+                  - analysis
+
+              examples:
+                insultDetected:
+                  summary: Insult detected
+                  value:
+                    success: true
+                    analysis:
+                      flagged: true
+                      severity: medium
+                      category: insult_or_abuse
+                      confidence: 0.75
+                      matched_terms:
+                        - stupid
+                      model: lexical-baseline-v1
+                      disclaimer: Starter rule-based screening only; not a context-aware ML toxicity classifier.
+
+                threatDetected:
+                  summary: Potential threat detected
+                  value:
+                    success: true
+                    analysis:
+                      flagged: true
+                      severity: high
+                      category: potential_threat
+                      confidence: 0.90
+                      matched_terms:
+                        - kill you
+                      model: lexical-baseline-v1
+                      disclaimer: Starter rule-based screening only; not a context-aware ML toxicity classifier.
+
+                safeMessage:
+                  summary: No configured terms detected
+                  value:
+                    success: true
+                    analysis:
+                      flagged: false
+                      severity: low
+                      category: none_detected
+                      confidence: 0.0
+                      matched_terms: []
+                      model: lexical-baseline-v1
+                      disclaimer: Starter rule-based screening only; not a context-aware ML toxicity classifier.
+
+        "400":
+          $ref: "#/components/responses/BadRequest"
+
+        "413":
+          description: Request entity is too large, if rejected by the HTTP server
+
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+  /ai/rephrase:
+    post:
+      tags:
+        - AI
+      summary: Generate alternative versions of a message
+      operationId: rephraseMessage
+
+      description: |
+        Uses the configured Gemini model to rewrite a message while
+        attempting to preserve its intended meaning.
+
+        Supported tones:
+
+          - polite
+          - professional
+          - friendly
+          - empathetic
+          - neutral
+          - assertive
+          - concise
+
+        The number of alternatives can be between 1 and 5.
+
+        Rate limit: 10 requests per minute per client IP.
+
+        This endpoint returns AI_NOT_CONFIGURED when GEMINI_API_KEY
+        is missing. No fake fallback response is returned.
+
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                message:
+                  type: string
+                  minLength: 1
+                  maxLength: 4000
+                  description: Original message. The configured server limit applies.
+                  example: You never listen to what I say.
+
+                tone:
+                  type: string
+                  enum:
+                    - polite
+                    - professional
+                    - friendly
+                    - empathetic
+                    - neutral
+                    - assertive
+                    - concise
+                  default: polite
+
+                count:
+                  type: integer
+                  minimum: 1
+                  maximum: 5
+                  default: 3
+
+              required:
+                - message
+
+              additionalProperties: true
+
+            examples:
+              polite:
+                summary: Generate polite alternatives
+                value:
+                  message: You never listen to what I say.
+                  tone: polite
+                  count: 3
+
+              professional:
+                summary: Generate professional alternatives
+                value:
+                  message: This work is not good.
+                  tone: professional
+                  count: 3
+
+      responses:
+        "200":
+          description: Rephrased alternatives generated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    const: true
+
+                  tone:
+                    type: string
+                    enum:
+                      - polite
+                      - professional
+                      - friendly
+                      - empathetic
+                      - neutral
+                      - assertive
+                      - concise
+
+                  alternatives:
+                    type: array
+                    items:
+                      type: string
+
+                  provider:
+                    type: string
+                    const: gemini
+
+                required:
+                  - success
+                  - tone
+                  - alternatives
+                  - provider
+
+              example:
+                success: true
+                tone: polite
+                alternatives:
+                  - Could you please listen to what I am saying?
+                  - I would appreciate it if you could hear me out.
+                  - It feels like my thoughts are not being heard.
+                provider: gemini
+
+        "400":
+          $ref: "#/components/responses/BadRequest"
+
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+        "502":
+          description: Gemini provider error or unexpected provider response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AIError"
+              example:
+                success: false
+                code: AI_PROVIDER_ERROR
+                message: The AI rephrasing service is temporarily unavailable.
+
+        "503":
+          description: Gemini API key is not configured
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AIError"
+              example:
+                success: false
+                code: AI_NOT_CONFIGURED
+                message: AI rephrasing is not configured.
+
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+  /analytics/summary:
+    get:
+      tags:
+        - Analytics
+      summary: Retrieve moderation analytics summary
+      operationId: getAnalyticsSummary
+
+      description: |
+        Returns aggregated moderation statistics from the SQLite event store.
+
+        Current metrics:
+
+          - Total analyzed messages
+          - Flagged messages
+          - Flagged percentage
+          - Severity distribution
+
+        Analytics currently aggregate all recorded events.
+        They are not user-scoped and have no date filters.
+
+        Rate limit: 60 requests per minute per client IP.
+
+      responses:
+        "200":
+          description: Analytics summary retrieved
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    const: true
+
+                  summary:
+                    $ref: "#/components/schemas/AnalyticsSummary"
+
+                required:
+                  - success
+                  - summary
+
+              example:
+                success: true
+                summary:
+                  total_analyzed: 100
+                  flagged_messages: 25
+                  flagged_percentage: 25.0
+                  severity_distribution:
+                    low: 75
+                    medium: 20
+                    high: 5
+
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+components:
+
+  schemas:
+
+    ModerationAnalysis:
+      type: object
+      description: Result from the current lexical moderation baseline.
+
+      properties:
+        flagged:
+          type: boolean
+          description: Whether configured terms were detected.
+
+        severity:
+          type: string
+          enum:
+            - low
+            - medium
+            - high
+
+        category:
+          type: string
+          enum:
+            - none_detected
+            - insult_or_abuse
+            - potential_threat
+
+        confidence:
+          type: number
+          format: float
+          description: Fixed baseline indicator, not a calibrated ML probability.
+
+        matched_terms:
+          type: array
+          items:
+            type: string
+
+        model:
+          type: string
+          example: lexical-baseline-v1
+
+        disclaimer:
+          type: string
+
+      required:
+        - flagged
+        - severity
+        - category
+        - confidence
+        - matched_terms
+        - model
+        - disclaimer
+
+    AnalyticsSummary:
+      type: object
+      description: Aggregated moderation statistics.
+
+      properties:
+        total_analyzed:
+          type: integer
+          minimum: 0
+          description: Total number of moderation events.
+
+        flagged_messages:
+          type: integer
+          minimum: 0
+          description: Number of flagged messages.
+
+        flagged_percentage:
+          type: number
+          minimum: 0
+          maximum: 100
+          description: Percentage of analyzed messages that were flagged.
+
+        severity_distribution:
+          type: object
+          description: Number of events grouped by severity.
+          additionalProperties:
+            type: integer
+            minimum: 0
+
+      required:
+        - total_analyzed
+        - flagged_messages
+        - flagged_percentage
+        - severity_distribution
+
+    AIError:
+      type: object
+      properties:
+        success:
+          type: boolean
+          const: false
+
+        code:
+          type: string
+          enum:
+            - AI_NOT_CONFIGURED
+            - AI_PROVIDER_ERROR
+
+        message:
+          type: string
+
+      required:
+        - success
+        - code
+        - message
+
+    APIError:
+      type: object
+      properties:
+        success:
+          type: boolean
+          const: false
+
+        error:
+          type: object
+          properties:
+            code:
+              type: string
+
+            message:
+              type: string
+
+          required:
+            - code
+            - message
+
+      required:
+        - success
+        - error
+
+  responses:
+
+    BadRequest:
+      description: Invalid request body or validation failure
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/APIError"
+
+    UnsupportedMediaType:
+      description: Request content type is not supported
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/APIError"
+
+    RateLimited:
+      description: Too many requests from this client IP
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/APIError"
+
+    InternalServerError:
+      description: Unexpected server error
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/APIError"

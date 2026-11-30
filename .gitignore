@@ -1,0 +1,28 @@
+# Android / Gradle
+.gradle/
+**/build/
+local.properties
+.idea/
+*.iml
+.cxx/
+.externalNativeBuild/
+
+# Firebase project configuration (provide your own locally)
+**/google-services.json
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# Secrets and local data
+.env
+**/.env
+*.db
+backend/instance/
+
+# OS
+.DS_Store
+Thumbs.db
