@@ -13,6 +13,7 @@ from app.core.limiter import limiter
 from app.services.analytics_service import (
     get_summary,
     record_event,
+    reset_analytics,
 )
 
 from app.services.rephrase_service import (
@@ -50,6 +51,7 @@ api = Blueprint("api", __name__)
 
 @api.get("/health")
 def health():
+
     return jsonify({
         "success": True,
         "status": "healthy",
@@ -150,7 +152,7 @@ def rephrase():
 
 
 # ==========================================
-# ANALYTICS
+# ANALYTICS SUMMARY
 # ==========================================
 
 @api.get("/analytics/summary")
@@ -163,6 +165,26 @@ def analytics_summary():
         "success": True,
         "summary": summary
     })
+
+
+# ==========================================
+# RESET ANALYTICS
+# ==========================================
+
+@api.post("/analytics/reset")
+@limiter.limit("3 per hour")
+def reset_analytics_dashboard():
+
+    # SECURITY:
+    # Do not expose this operation publicly.
+    # Add verified Firebase administrator-token
+    # authorization before enabling this route.
+
+    return jsonify({
+        "success": False,
+        "code": "ADMIN_AUTH_REQUIRED",
+        "message": "Administrator authorization is required.",
+    }), 403
 
 
 # ==========================================

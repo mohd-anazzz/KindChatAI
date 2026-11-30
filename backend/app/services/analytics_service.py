@@ -1,5 +1,5 @@
 
-"""Small SQLite event store for starter moderation analytics."""
+"""SQLite event store for KindChat AI moderation analytics."""
 
 import sqlite3
 from pathlib import Path
@@ -28,6 +28,7 @@ def _connect():
 
 
 def initialize_database():
+    """Create the moderation events table if it doesn't exist."""
     with _connect() as db:
         db.execute("""
             CREATE TABLE IF NOT EXISTS moderation_events (
@@ -41,6 +42,9 @@ def initialize_database():
 
 
 def record_event(result: dict, conversation_type: str = "private"):
+    """Store one moderation event."""
+    initialize_database()
+
     with _connect() as db:
         db.execute(
             """
@@ -57,15 +61,21 @@ def record_event(result: dict, conversation_type: str = "private"):
 
 
 def get_summary():
+    """Return moderation analytics summary."""
     initialize_database()
 
     with _connect() as db:
+
         total = db.execute(
             "SELECT COUNT(*) FROM moderation_events"
         ).fetchone()[0]
 
         flagged = db.execute(
-            "SELECT COUNT(*) FROM moderation_events WHERE flagged = 1"
+            """
+            SELECT COUNT(*)
+            FROM moderation_events
+            WHERE flagged = 1
+            """
         ).fetchone()[0]
 
         rows = db.execute(
@@ -80,9 +90,38 @@ def get_summary():
         "total_analyzed": total,
         "flagged_messages": flagged,
         "flagged_percentage": (
-            round((flagged / total) * 100, 2) if total else 0.0
+            round((flagged / total) * 100, 2)
+            if total else 0.0
         ),
         "severity_distribution": {
-            row["severity"]: row["count"] for row in rows
+            row["severity"]: row["count"]
+            for row in rows
         },
+    }
+
+
+def reset_analytics():
+    """
+    Delete all moderation analytics events.
+
+    This does not delete Firebase messages or user accounts.
+    """
+    initialize_database()
+
+    with _connect() as db:
+
+        db.execute(
+            "DELETE FROM moderation_events"
+        )
+
+        db.execute(
+            """
+            DELETE FROM sqlite_sequence
+            WHERE name = 'moderation_events'
+            """
+        )
+
+    return {
+        "success": True,
+        "message": "Analytics reset successfully.",
     }
